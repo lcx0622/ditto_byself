@@ -1,0 +1,75 @@
+name: Build Ditto (Installer & Portable)
+
+on:
+  push:
+    branches:
+      - master
+      - main
+    paths-ignore:
+      - '**/*.md'
+  workflow_dispatch:
+
+env:
+  SOLUTION_FILE_PATH: CP_Main_10.sln
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set version numbers
+        shell: pwsh
+        run: |
+          $buildNum = $env:GITHUB_RUN_NUMBER
+          "VERSION_FILENAME=3_25_114_$buildNum" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "VERSION_DOT_FILENAME=3.25.114.$buildNum" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Restore NuGet packages
+        working-directory: ${{ env.GITHUB_WORKSPACE }}
+        run: nuget restore ${{ env.SOLUTION_FILE_PATH }}
+
+      - name: Build x64 Release
+        shell: pwsh
+        run: |
+          $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+          $hasV145 = Get-ChildItem -Path "$vsPath\MSBuild\Microsoft\VC" -Filter "v145" -Recurse -Directory -ErrorAction SilentlyContinue
+          if ($hasV145) {
+            Write-Host "Building with PlatformToolset v145"
+            msbuild ${{ env.SOLUTION_FILE_PATH }} /p:Configuration=Release /p:Platform=x64
+          } else {
+            Write-Host "v145 not found on runner; falling back to PlatformToolset v143"
+            msbuild ${{ env.SOLUTION_FILE_PATH }} /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stamp executable version
+        shell: pwsh
+        run: |
+          DittoSetup\rcedit-x64.exe Release64\Ditto.exe --set-file-version ${{ env.VERSION_DOT_FILENAME }} --set-product-version ${{ env.VERSION_DOT_FILENAME }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Installer (Inno Setup)
+        uses: Minionguyjpro/Inno-Setup-Action@v1.2.7
+        with:
+          path: DittoSetup\DittoSetup_10.iss
+
+      - name: Build Portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path DittoSetup\Output | Out-Null
+          cmd /c DittoSetup\BuildPortableZIP.bat "DittoPortable_${{ env.VERSION_FILENAME }}" bit64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Installer & Portable Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ditto-${{ env.VERSION_DOT_FILENAME }}-x64
+          retention-days: 30
+          path: |
+            DittoSetup\Output\DittoSetup_${{ env.VERSION_FILENAME }}.exe
+            DittoSetup\Output\DittoPortable_${{ env.VERSION_FILENAME }}.zip
