@@ -21,12 +21,396 @@
 
 #include "Path.h"
 #include <set>
+#include <shlobj.h>
 
 #ifdef _DEBUG
 #undef THIS_FILE
 static char THIS_FILE[]=__FILE__;
 #define new DEBUG_NEW
 #endif
+
+namespace
+{
+	static int HexCharToInt(char c)
+	{
+		if (c >= '0' && c <= '9') return c - '0';
+		if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+		if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+		return -1;
+	}
+
+	static CString UrlDecodeUtf8ToUnicode(const CStringA& encoded)
+	{
+		CStringA decoded;
+		int len = encoded.GetLength();
+		for (int i = 0; i < len; i++)
+		{
+			if (encoded[i] == '%' && i + 2 < len)
+			{
+				int hi = HexCharToInt(encoded[i + 1]);
+				int lo = HexCharToInt(encoded[i + 2]);
+				if (hi >= 0 && lo >= 0)
+				{
+					decoded += (char)((hi << 4) | lo);
+					i += 2;
+					continue;
+				}
+			}
+			decoded += encoded[i];
+		}
+		return CTextConvert::Utf8ToUnicode(decoded);
+	}
+
+	static bool IsGenericImageDesc(const CString& s)
+	{
+		if (s.IsEmpty()) return true;
+		if (s.CompareNoCase(_T("CF_DIB")) == 0 ||
+			s.CompareNoCase(_T("PNG")) == 0 ||
+			s.CompareNoCase(_T("CF_BITMAP")) == 0 ||
+			s.CompareNoCase(_T("Device Independent Bitmap")) == 0 ||
+			s.CompareNoCase(_T("[Ditto Error] BAD DESCRIPTION")) == 0)
+		{
+			return true;
+		}
+		return false;
+	}
+
+	static CString SanitizeClipImageFileName(const CString& raw)
+	{
+		CString s = raw;
+		s.Trim();
+		s.Trim(_T("\"'"));
+
+		// Keep only the filename component if a path or URL was provided
+		int slashPos = s.ReverseFind(_T('\\'));
+		int fwdPos = s.ReverseFind(_T('/'));
+		int sepPos = (slashPos > fwdPos) ? slashPos : fwdPos;
+		if (sepPos >= 0)
+		{
+			s = s.Mid(sepPos + 1);
+		}
+
+		// Strip invalid Windows filename characters and control chars
+		CString clean;
+		for (int i = 0; i < s.GetLength(); i++)
+		{
+			TCHAR ch = s[i];
+			if (ch < 32 || ch == _T('<') || ch == _T('>') || ch == _T(':') ||
+				ch == _T('"') || ch == _T('/') || ch == _T('\\') ||
+				ch == _T('|') || ch == _T('?') || ch == _T('*'))
+			{
+				continue;
+			}
+			clean += ch;
+		}
+
+		clean.Trim();
+		clean.TrimRight(_T('.'));
+		clean.Trim();
+
+		if (clean.IsEmpty() || clean == _T(".") || clean == _T("..") || IsGenericImageDesc(clean))
+		{
+			return _T("");
+		}
+
+		if (clean.GetLength() > 120)
+		{
+			int dotPos = clean.ReverseFind(_T('.'));
+			if (dotPos > 0 && clean.GetLength() - dotPos <= 10)
+			{
+				CString ext = clean.Mid(dotPos);
+				clean = clean.Left(120 - ext.GetLength()) + ext;
+			}
+			else
+			{
+				clean = clean.Left(120);
+			}
+		}
+
+		return clean;
+	}
+
+	static CString ExtractImageFileNameFromHtml(const CStringA& htmlA)
+	{
+		if (htmlA.IsEmpty())
+		{
+			return _T("");
+		}
+
+		CStringA lower = htmlA;
+		lower.MakeLower();
+
+		int imgPos = lower.Find("<img");
+		while (imgPos >= 0)
+		{
+			int tagEnd = lower.Find('>', imgPos);
+			if (tagEnd < 0)
+			{
+				break;
+			}
+
+			int srcPos = lower.Find("src=", imgPos);
+			if (srcPos > imgPos && srcPos < tagEnd)
+			{
+				int valStart = srcPos + 4;
+				while (valStart < tagEnd && (htmlA[valStart] == ' ' || htmlA[valStart] == '\t'))
+				{
+					valStart++;
+				}
+
+				char quote = 0;
+				if (valStart < tagEnd && (htmlA[valStart] == '"' || htmlA[valStart] == '\''))
+				{
+					quote = htmlA[valStart];
+					valStart++;
+				}
+
+				int valEnd = valStart;
+				while (valEnd < tagEnd)
+				{
+					char c = htmlA[valEnd];
+					if (quote != 0)
+					{
+						if (c == quote) break;
+					}
+					else if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '>')
+					{
+						break;
+					}
+					valEnd++;
+				}
+
+				CStringA urlA = htmlA.Mid(valStart, valEnd - valStart);
+				CStringA urlLower = urlA;
+				urlLower.MakeLower();
+
+				if (!urlA.IsEmpty() && urlLower.Left(5) != "data:")
+				{
+					int qPos = urlA.Find('?');
+					if (qPos >= 0) urlA = urlA.Left(qPos);
+					int hPos = urlA.Find('#');
+					if (hPos >= 0) urlA = urlA.Left(hPos);
+
+					int s1 = urlA.ReverseFind('/');
+					int s2 = urlA.ReverseFind('\\');
+					int sep = (s1 > s2) ? s1 : s2;
+					CStringA baseA = (sep >= 0) ? urlA.Mid(sep + 1) : urlA;
+
+					CString decoded = UrlDecodeUtf8ToUnicode(baseA);
+					CString clean = SanitizeClipImageFileName(decoded);
+					if (!clean.IsEmpty())
+					{
+						return clean;
+					}
+				}
+			}
+
+			imgPos = lower.Find("<img", tagEnd + 1);
+		}
+
+		return _T("");
+	}
+
+	static CString ExtractImageFileNameFromTitle(const CString& title)
+	{
+		if (title.IsEmpty())
+		{
+			return _T("");
+		}
+
+		static const LPCTSTR kImageExts[] = {
+			_T(".png"), _T(".jpeg"), _T(".jpg"), _T(".bmp"),
+			_T(".gif"), _T(".webp"), _T(".tiff"), _T(".tif")
+		};
+
+		CString lower = title;
+		lower.MakeLower();
+
+		for (int e = 0; e < _countof(kImageExts); e++)
+		{
+			CString ext = kImageExts[e];
+			int extLen = ext.GetLength();
+			int pos = lower.Find(ext);
+			while (pos > 0)
+			{
+				int endPos = pos + extLen;
+				bool validEnd = (endPos == lower.GetLength());
+				if (!validEnd)
+				{
+					TCHAR nextCh = lower[endPos];
+					validEnd = (nextCh == _T(' ') || nextCh == _T('-') || nextCh == _T('|') ||
+						nextCh == _T(')') || nextCh == _T(']') || nextCh == _T('}') ||
+						nextCh == _T(',') || nextCh == _T(';') || nextCh == _T('"') ||
+						nextCh == _T('\t') || nextCh == 0x2014 || nextCh == 0x2013);
+				}
+
+				if (validEnd)
+				{
+					int start = pos - 1;
+					while (start >= 0)
+					{
+						TCHAR ch = title[start];
+						if (ch == _T('\\') || ch == _T('/') || ch == _T(':') ||
+							ch == _T('*') || ch == _T('?') || ch == _T('"') ||
+							ch == _T('<') || ch == _T('>') || ch == _T('|') ||
+							ch == _T('[') || ch == _T('('))
+						{
+							start++;
+							break;
+						}
+						if (start >= 2 && title[start] == _T(' ') &&
+							(title[start - 1] == _T('-') || title[start - 1] == 0x2014 || title[start - 1] == 0x2013) &&
+							title[start - 2] == _T(' '))
+						{
+							start++;
+							break;
+						}
+						start--;
+					}
+					if (start < 0) start = 0;
+
+					CString candidate = title.Mid(start, endPos - start);
+					CString clean = SanitizeClipImageFileName(candidate);
+					if (!clean.IsEmpty() && clean.GetLength() > extLen)
+					{
+						return clean;
+					}
+				}
+
+				pos = lower.Find(ext, endPos);
+			}
+		}
+
+		return _T("");
+	}
+
+	static CString ExtractOriginalImageFileName(COleDataObjectEx& oleData, CClipFormats& formats, const CString& activeAppTitle)
+	{
+		// 1. Clipboard FileNameW format
+		UINT cfFileNameW = ::RegisterClipboardFormat(_T("FileNameW"));
+		if (cfFileNameW != 0 && oleData.IsDataAvailable(cfFileNameW))
+		{
+			HGLOBAL hData = oleData.GetGlobalData(cfFileNameW);
+			if (hData != NULL)
+			{
+				SIZE_T bytes = ::GlobalSize(hData);
+				const wchar_t* pStr = static_cast<const wchar_t*>(::GlobalLock(hData));
+				if (pStr != NULL && bytes >= sizeof(wchar_t))
+				{
+					size_t maxChars = bytes / sizeof(wchar_t);
+					size_t len = wcsnlen(pStr, maxChars);
+					CString name = SanitizeClipImageFileName(CString(pStr, (int)len));
+					::GlobalUnlock(hData);
+					::GlobalFree(hData);
+					if (!name.IsEmpty())
+					{
+						return name;
+					}
+				}
+				else
+				{
+					if (pStr != NULL) ::GlobalUnlock(hData);
+					::GlobalFree(hData);
+				}
+			}
+		}
+
+		// 2. Clipboard FileName (ANSI) format
+		UINT cfFileNameA = ::RegisterClipboardFormat(_T("FileName"));
+		if (cfFileNameA != 0 && oleData.IsDataAvailable(cfFileNameA))
+		{
+			HGLOBAL hData = oleData.GetGlobalData(cfFileNameA);
+			if (hData != NULL)
+			{
+				SIZE_T bytes = ::GlobalSize(hData);
+				const char* pStr = static_cast<const char*>(::GlobalLock(hData));
+				if (pStr != NULL && bytes > 0)
+				{
+					size_t len = strnlen(pStr, bytes);
+					CString name = SanitizeClipImageFileName(CTextConvert::AnsiToUnicode(CStringA(pStr, (int)len)));
+					::GlobalUnlock(hData);
+					::GlobalFree(hData);
+					if (!name.IsEmpty())
+					{
+						return name;
+					}
+				}
+				else
+				{
+					if (pStr != NULL) ::GlobalUnlock(hData);
+					::GlobalFree(hData);
+				}
+			}
+		}
+
+		// 3. Clipboard FileGroupDescriptorW format
+		UINT cfFgdW = ::RegisterClipboardFormat(CFSTR_FILEDESCRIPTORW);
+		if (cfFgdW != 0 && oleData.IsDataAvailable(cfFgdW))
+		{
+			HGLOBAL hData = oleData.GetGlobalData(cfFgdW);
+			if (hData != NULL)
+			{
+				SIZE_T bytes = ::GlobalSize(hData);
+				const FILEGROUPDESCRIPTORW* pFgd = static_cast<const FILEGROUPDESCRIPTORW*>(::GlobalLock(hData));
+				if (pFgd != NULL && bytes >= sizeof(UINT) + sizeof(FILEDESCRIPTORW) && pFgd->cItems > 0)
+				{
+					size_t len = wcsnlen(pFgd->fgd[0].cFileName, MAX_PATH);
+					CString name = SanitizeClipImageFileName(CString(pFgd->fgd[0].cFileName, (int)len));
+					::GlobalUnlock(hData);
+					::GlobalFree(hData);
+					if (!name.IsEmpty())
+					{
+						return name;
+					}
+				}
+				else
+				{
+					if (pFgd != NULL) ::GlobalUnlock(hData);
+					::GlobalFree(hData);
+				}
+			}
+		}
+
+		// 4. HTML Format (<img src="...">)
+		CClipFormat* pHtml = formats.FindFormat(theApp.m_HTML_Format);
+		if (pHtml != NULL && pHtml->m_hgData != NULL)
+		{
+			CString name = ExtractImageFileNameFromHtml(CStringA(pHtml->GetAsCStringA().GetString()));
+			if (!name.IsEmpty())
+			{
+				return name;
+			}
+		}
+		else if (theApp.m_HTML_Format != 0 && oleData.IsDataAvailable(theApp.m_HTML_Format))
+		{
+			HGLOBAL hData = oleData.GetGlobalData(theApp.m_HTML_Format);
+			if (hData != NULL)
+			{
+				SIZE_T bytes = ::GlobalSize(hData);
+				const char* pStr = static_cast<const char*>(::GlobalLock(hData));
+				if (pStr != NULL && bytes > 0)
+				{
+					size_t len = strnlen(pStr, bytes);
+					CString name = ExtractImageFileNameFromHtml(CStringA(pStr, (int)len));
+					::GlobalUnlock(hData);
+					::GlobalFree(hData);
+					if (!name.IsEmpty())
+					{
+						return name;
+					}
+				}
+				else
+				{
+					if (pStr != NULL) ::GlobalUnlock(hData);
+					::GlobalFree(hData);
+				}
+			}
+		}
+
+		// 5. Source window title containing an image filename (e.g. Photos / viewer / editor)
+		return ExtractImageFileNameFromTitle(activeAppTitle);
+	}
+}
 
 
 /*----------------------------------------------------------------------------*\
@@ -564,9 +948,24 @@ int CClip::LoadFromClipboard(CClipTypes* pClipTypes, bool checkClipboardIgnore, 
 			
 	if(!bIsDescSet)
 	{
-		SetDescFromType();
+		if (m_Formats.FindFormat(CF_HDROP) == NULL &&
+			(m_Formats.FindFormat(CF_DIB) != NULL || m_Formats.FindFormat(theApp.m_PNG_Format) != NULL))
+		{
+			CString extractedImageName = ExtractOriginalImageFileName(oleData, m_Formats, activeAppTitle);
+			if (!extractedImageName.IsEmpty())
+			{
+				m_Desc = extractedImageName;
+				bIsDescSet = true;
+				Log(StrF(_T("Setting description from image metadata, Desc: [%s]"), m_Desc.Left(60)));
+			}
+		}
 
-		Log(StrF(_T("Setting description from type, Desc: [%s]"), m_Desc.Left(30)));
+		if (!bIsDescSet)
+		{
+			SetDescFromType();
+
+			Log(StrF(_T("Setting description from type, Desc: [%s]"), m_Desc.Left(30)));
+		}
 	}
 	
 	// if the description was in a type that is not supported,

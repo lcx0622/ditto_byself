@@ -56,6 +56,7 @@ CStringArray CGetSetOptions::m_csNetworkPasswordArray;
 BOOL CGetSetOptions::m_bSendPasteMessageAfterSelection;
 BOOL CGetSetOptions::m_bFindAsYouType;
 BOOL CGetSetOptions::m_bFocusSearchOnShow;
+BOOL CGetSetOptions::m_bGlobalCtrlNumWhenVisible;
 BOOL CGetSetOptions::m_bEnsureEntireWindowCanBeSeen;
 BOOL CGetSetOptions::m_bShowAllClipsInMainList;
 long CGetSetOptions::m_lMaxClipSizeInBytes;
@@ -282,6 +283,7 @@ void CGetSetOptions::LoadSettings()
 	m_bSendPasteMessageAfterSelection = GetSendPasteAfterSelection();
 	m_bFindAsYouType = GetFindAsYouType();
 	m_bFocusSearchOnShow = GetFocusSearchOnShow();
+	m_bGlobalCtrlNumWhenVisible = GetGlobalCtrlNumWhenVisible();
 	m_bEnsureEntireWindowCanBeSeen = GetEnsureEntireWindowCanBeSeen();
 	m_bShowAllClipsInMainList = GetShowAllClipsInMainList();
 	m_lMaxClipSizeInBytes = GetMaxClipSizeInBytes();
@@ -435,6 +437,7 @@ void CGetSetOptions::ConverSettingsToIni()
 	SetSendPasteAfterSelection(GetSendPasteAfterSelection());
 	SetFindAsYouType(GetFindAsYouType());
 	SetFocusSearchOnShow(GetFocusSearchOnShow());
+	SetGlobalCtrlNumWhenVisible(GetGlobalCtrlNumWhenVisible());
 	SetEnsureEntireWindowCanBeSeen(GetEnsureEntireWindowCanBeSeen());
 	SetShowAllClipsInMainList(GetShowAllClipsInMainList());
 	SetExtraNetworkPassword(GetExtraNetworkPassword(false));
@@ -1692,6 +1695,17 @@ void CGetSetOptions::SetFocusSearchOnShow(BOOL bVal)
 BOOL CGetSetOptions::GetFocusSearchOnShow()
 {
 	return GetProfileLong("FocusSearchOnShow", TRUE);
+}
+
+void CGetSetOptions::SetGlobalCtrlNumWhenVisible(BOOL bVal)
+{
+	m_bGlobalCtrlNumWhenVisible = bVal;
+	SetProfileLong("GlobalCtrlNumWhenVisible", bVal);
+}
+
+BOOL CGetSetOptions::GetGlobalCtrlNumWhenVisible()
+{
+	return GetProfileLong("GlobalCtrlNumWhenVisible", TRUE);
 }
 
 void CGetSetOptions::SetEnsureEntireWindowCanBeSeen(BOOL bVal)

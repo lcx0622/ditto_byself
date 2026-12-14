@@ -296,6 +296,7 @@
 	</Ditto_Options_Shortcuts>
 	<Ditto_Options_Quick_Paste>
 		<Item English_Text = "Focus search box when opened" ID = "2176"></Item>
+		<Item English_Text = "Global Ctrl+1~0 paste when window is visible" ID = "2177"></Item>
 	</Ditto_Options_Quick_Paste>
 	<Ditto_Options_Friends>
 		<Item English_Text = "When you receive a sent copy if their ip or computer name is in this list then it will be put on the clipboard.  Otherwise it will be in the saved clips to use at a later time." ID = "2052"></Item>

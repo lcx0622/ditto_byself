@@ -106,6 +106,11 @@ CMainFrame::CMainFrame()
 	m_pDeleteClips = NULL;
 	m_doubleClickGroupId = -1;
 	m_doubleClickGroupStartTime = 0;
+	for (int i = 0; i < 10; i++)
+	{
+		m_bVisibleCtrlNumRegistered[i] = false;
+		m_bVisibleCtrlNumpadRegistered[i] = false;
+	}
 }
 
 CMainFrame::~CMainFrame()
@@ -359,6 +364,15 @@ LRESULT CMainFrame::OnHotKey(WPARAM wParam, LPARAM lParam)
         Log(_T("Pos 10 hot key"));
         DoFirstTenPositionsPaste(9);
     }
+    else if ((wParam >= VISIBLE_CTRL_NUM_HOTKEY_BASE && wParam < VISIBLE_CTRL_NUM_HOTKEY_BASE + 10) ||
+             (wParam >= VISIBLE_CTRL_NUMPAD_HOTKEY_BASE && wParam < VISIBLE_CTRL_NUMPAD_HOTKEY_BASE + 10))
+    {
+        int pos = (wParam >= VISIBLE_CTRL_NUMPAD_HOTKEY_BASE)
+            ? (int)(wParam - VISIBLE_CTRL_NUMPAD_HOTKEY_BASE)
+            : (int)(wParam - VISIBLE_CTRL_NUM_HOTKEY_BASE);
+        Log(StrF(_T("Visible Ditto Ctrl+%d hot key"), (pos + 1) % 10));
+        DoVisibleWindowPositionPaste(pos);
+    }
     else if(theApp.m_pCopyBuffer1 && wParam == theApp.m_pCopyBuffer1->m_Atom)
     {
         Log(_T("Copy buffer 1 hot key"));
@@ -542,6 +556,115 @@ void CMainFrame::DoTextOnlyPaste()
 	theApp.m_activeWnd.SendPaste(false);
 
 	Log(_T("Text Only paste, Post sending paste"));
+}
+
+void CMainFrame::UnregisterVisibleCtrlNumHotKeys()
+{
+	if (!::IsWindow(m_hWnd))
+	{
+		for (int i = 0; i < 10; i++)
+		{
+			m_bVisibleCtrlNumRegistered[i] = false;
+			m_bVisibleCtrlNumpadRegistered[i] = false;
+		}
+		return;
+	}
+
+	for (int i = 0; i < 10; i++)
+	{
+		if (m_bVisibleCtrlNumRegistered[i])
+		{
+			::UnregisterHotKey(m_hWnd, VISIBLE_CTRL_NUM_HOTKEY_BASE + i);
+			m_bVisibleCtrlNumRegistered[i] = false;
+		}
+		if (m_bVisibleCtrlNumpadRegistered[i])
+		{
+			::UnregisterHotKey(m_hWnd, VISIBLE_CTRL_NUMPAD_HOTKEY_BASE + i);
+			m_bVisibleCtrlNumpadRegistered[i] = false;
+		}
+	}
+}
+
+void CMainFrame::UpdateVisibleCtrlNumHotKeys(int activeStateOverride)
+{
+	if (!::IsWindow(m_hWnd))
+	{
+		return;
+	}
+
+	bool shouldRegister = false;
+	if (!theApp.m_bAppExiting &&
+		m_pOptions == NULL &&
+		m_pGlobalClips == NULL &&
+		CGetSetOptions::m_bGlobalCtrlNumWhenVisible &&
+		m_quickPaste.m_pwndPaste != NULL &&
+		::IsWindow(m_quickPaste.m_pwndPaste->m_hWnd) &&
+		::IsWindowVisible(m_quickPaste.m_pwndPaste->m_hWnd) &&
+		!m_quickPaste.m_pwndPaste->IsIconic() &&
+		!m_quickPaste.m_pwndPaste->GetMinimized())
+	{
+		bool isPasteActive = (activeStateOverride == 1) ||
+			(activeStateOverride == -1 && ::GetForegroundWindow() == m_quickPaste.m_pwndPaste->m_hWnd);
+		if (!isPasteActive)
+		{
+			shouldRegister = true;
+		}
+	}
+
+	if (!shouldRegister)
+	{
+		UnregisterVisibleCtrlNumHotKeys();
+		return;
+	}
+
+	static const UINT kMainKeys[10] = { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0' };
+	static const UINT kNumpadKeys[10] = {
+		VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5,
+		VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD8, VK_NUMPAD9, VK_NUMPAD0
+	};
+
+	for (int i = 0; i < 10; i++)
+	{
+		if (!m_bVisibleCtrlNumRegistered[i])
+		{
+			if (::RegisterHotKey(m_hWnd, VISIBLE_CTRL_NUM_HOTKEY_BASE + i, MOD_CONTROL, kMainKeys[i]))
+			{
+				m_bVisibleCtrlNumRegistered[i] = true;
+			}
+		}
+		if (!m_bVisibleCtrlNumpadRegistered[i])
+		{
+			if (::RegisterHotKey(m_hWnd, VISIBLE_CTRL_NUMPAD_HOTKEY_BASE + i, MOD_CONTROL, kNumpadKeys[i]))
+			{
+				m_bVisibleCtrlNumpadRegistered[i] = true;
+			}
+		}
+	}
+}
+
+void CMainFrame::DoVisibleWindowPositionPaste(int nPos)
+{
+	if (m_quickPaste.m_pwndPaste == NULL ||
+		!::IsWindow(m_quickPaste.m_pwndPaste->m_hWnd) ||
+		!::IsWindowVisible(m_quickPaste.m_pwndPaste->m_hWnd) ||
+		m_quickPaste.m_pwndPaste->IsIconic() ||
+		m_quickPaste.m_pwndPaste->GetMinimized())
+	{
+		UnregisterVisibleCtrlNumHotKeys();
+		return;
+	}
+
+	if (::GetForegroundWindow() == m_quickPaste.m_pwndPaste->m_hWnd)
+	{
+		m_quickPaste.m_pwndPaste->OpenIndex(nPos);
+		return;
+	}
+
+	int clipId = m_quickPaste.m_pwndPaste->GetClipIdAtIndex(nPos);
+	if (clipId >= 0)
+	{
+		PasteOrShowGroup(clipId, CGetSetOptions::m_bUpdateTimeOnPaste, FALSE, TRUE, (theApp.m_GroupID > 0));
+	}
 }
 
 void CMainFrame::DoFirstTenPositionsPaste(int nPos)
@@ -1231,6 +1354,8 @@ LRESULT CMainFrame::OnOpenCloseWindow(WPARAM wParam, LPARAM lParam)
 
 void CMainFrame::OnDestroy()
 {
+	UnregisterVisibleCtrlNumHotKeys();
+
 	if (m_pEditFrameWnd)
 	{
 		m_pEditFrameWnd->DestroyWindow();
@@ -1254,6 +1379,7 @@ void CMainFrame::OnFirstOption()
 	}
 	else
 	{
+		UnregisterVisibleCtrlNumHotKeys();
 		m_pOptions = new COptionsSheet(_T(""));
 
 		if(m_pOptions != NULL)
@@ -1273,6 +1399,7 @@ void CMainFrame::OnFirstGlobalhotkeys()
 	}
 	else
 	{
+		UnregisterVisibleCtrlNumHotKeys();
 		m_pGlobalClips = new GlobalClips();
 
 		CAlphaBlend tran;
@@ -1329,6 +1456,7 @@ LRESULT CMainFrame::OnOptionsClosed(WPARAM wParam, LPARAM lParam)
 		m_trayIcon.Hide();
 	}
 	
+	UpdateVisibleCtrlNumHotKeys();
 
 	return 0;
 }
@@ -1341,6 +1469,8 @@ LRESULT CMainFrame::OnGlobalClipsClosed(WPARAM wParam, LPARAM lParam)
 
 	delete m_pGlobalClips;
 	m_pGlobalClips = NULL;
+
+	UpdateVisibleCtrlNumHotKeys();
 
 	return 0;
 }

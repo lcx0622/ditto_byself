@@ -31,6 +31,7 @@ COptionsQuickPaste::COptionsQuickPaste() : CPropertyPage(COptionsQuickPaste::IDD
 
 	memset(&m_LogFont, 0, sizeof(LOGFONT));
 	m_origFocusSearchOnShow = BST_UNCHECKED;
+	m_origGlobalCtrlNumWhenVisible = BST_UNCHECKED;
 }
 
 COptionsQuickPaste::~COptionsQuickPaste()
@@ -46,6 +47,7 @@ void COptionsQuickPaste::DoDataExchange(CDataExchange* pDX)
 	DDX_Control(pDX, IDC_CHECK_SHOW_ALL_IN_MAIN_LIST, m_ShowAllInMainList);
 	DDX_Control(pDX, IDC_CHECK_FIND_AS_YOU_TYPE, m_FindAsYouType);
 	DDX_Control(pDX, IDC_CHECK_FOCUS_SEARCH_ON_SHOW, m_FocusSearchOnShow);
+	DDX_Control(pDX, IDC_CHECK_GLOBAL_CTRL_NUM_WHEN_VISIBLE, m_GlobalCtrlNumWhenVisible);
 	DDX_Control(pDX, IDC_DRAW_RTF, m_btDrawRTF);
 	DDX_Control(pDX, IDC_SHOW_THUMBNAILS, m_btShowThumbnails);
 	DDX_Control(pDX, IDC_BUTTON_DEFAULT_FAULT, m_btDefaultButton);
@@ -95,6 +97,8 @@ BOOL COptionsQuickPaste::OnInitDialog()
 	m_FindAsYouType.SetCheck(CGetSetOptions::m_bFindAsYouType);
 	m_origFocusSearchOnShow = CGetSetOptions::GetFocusSearchOnShow() ? BST_CHECKED : BST_UNCHECKED;
 	m_FocusSearchOnShow.SetCheck(m_origFocusSearchOnShow);
+	m_origGlobalCtrlNumWhenVisible = CGetSetOptions::GetGlobalCtrlNumWhenVisible() ? BST_CHECKED : BST_UNCHECKED;
+	m_GlobalCtrlNumWhenVisible.SetCheck(m_origGlobalCtrlNumWhenVisible);
 
 	if(CGetSetOptions::GetQuickPastePosition() == POS_AT_CARET)
 		CheckDlgButton(IDC_AT_CARET, BST_CHECKED);
@@ -149,6 +153,16 @@ BOOL COptionsQuickPaste::OnSetActive()
 		}
 	}
 
+	if (::IsWindow(m_GlobalCtrlNumWhenVisible.m_hWnd))
+	{
+		BOOL currentGlobalCtrl = CGetSetOptions::GetGlobalCtrlNumWhenVisible() ? BST_CHECKED : BST_UNCHECKED;
+		if (currentGlobalCtrl != m_origGlobalCtrlNumWhenVisible)
+		{
+			m_origGlobalCtrlNumWhenVisible = currentGlobalCtrl;
+			m_GlobalCtrlNumWhenVisible.SetCheck(currentGlobalCtrl);
+		}
+	}
+
 	return CPropertyPage::OnSetActive();
 }
 
@@ -178,6 +192,12 @@ BOOL COptionsQuickPaste::OnApply()
 	{
 		CGetSetOptions::SetFocusSearchOnShow(checkFocusSearch);
 		m_origFocusSearchOnShow = checkFocusSearch;
+	}
+	BOOL checkGlobalCtrl = m_GlobalCtrlNumWhenVisible.GetCheck();
+	if (checkGlobalCtrl != m_origGlobalCtrlNumWhenVisible)
+	{
+		CGetSetOptions::SetGlobalCtrlNumWhenVisible(checkGlobalCtrl);
+		m_origGlobalCtrlNumWhenVisible = checkGlobalCtrl;
 	}
 	CGetSetOptions::SetPromptWhenDeletingClips(m_PromptForDelete.GetCheck());
 	CGetSetOptions::SetPasteAsAdmin(m_elevatedPrivileges.GetCheck());

@@ -29,6 +29,7 @@ public:
 	CButton	m_ShowAllInMainList;
 	CButton	m_FindAsYouType;
 	CButton	m_FocusSearchOnShow;
+	CButton	m_GlobalCtrlNumWhenVisible;
 	CButton	m_btDrawRTF;
 	CButton	m_btShowThumbnails;
 	CButton	m_btDefaultButton;
@@ -57,6 +58,7 @@ protected:
 	LOGFONT m_LogFont;
 	CString m_csTitle;
 	BOOL m_origFocusSearchOnShow;
+	BOOL m_origGlobalCtrlNumWhenVisible;
 
 	void FillThemes();
 

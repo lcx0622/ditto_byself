@@ -303,6 +303,10 @@ public:
 	static void		SetFocusSearchOnShow(BOOL bVal);
 	static BOOL		GetFocusSearchOnShow();
 
+	static BOOL		m_bGlobalCtrlNumWhenVisible;
+	static void		SetGlobalCtrlNumWhenVisible(BOOL bVal);
+	static BOOL		GetGlobalCtrlNumWhenVisible();
+
 	static BOOL		m_bEnsureEntireWindowCanBeSeen;
 	static void		SetEnsureEntireWindowCanBeSeen(BOOL bVal);
 	static BOOL		GetEnsureEntireWindowCanBeSeen();

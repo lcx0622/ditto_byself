@@ -654,6 +654,11 @@ void CQPasteWnd::OnSize(UINT nType, int cx, int cy)
 {
 	CWndEx::OnSize(nType, cx, cy);
 
+	if ((nType == SIZE_MINIMIZED || nType == SIZE_RESTORED) && theApp.m_pMainFrame != NULL)
+	{
+		theApp.m_pMainFrame->UpdateVisibleCtrlNumHotKeys();
+	}
+
 	if (!IsWindow(m_lstHeader.m_hWnd))
 	{
 		return;
@@ -784,6 +789,26 @@ void CQPasteWnd::MoveControls()
 	}
 }
 
+void CQPasteWnd::MinMaxWindow(long lOption)
+{
+	CWndEx::MinMaxWindow(lOption);
+
+	if (theApp.m_pMainFrame != NULL)
+	{
+		theApp.m_pMainFrame->UpdateVisibleCtrlNumHotKeys();
+	}
+}
+
+int CQPasteWnd::GetClipIdAtIndex(int item)
+{
+	if (item < 0 || item >= m_lstHeader.GetItemCount())
+	{
+		return -1;
+	}
+
+	return (int)m_lstHeader.GetItemData(item);
+}
+
 void CQPasteWnd::FocusDefaultControl()
 {
 	if (CGetSetOptions::m_bFocusSearchOnShow && ::IsWindow(m_search.m_hWnd))
@@ -845,6 +870,10 @@ void CQPasteWnd::OnActivate(UINT nState, CWnd* pWndOther, BOOL bMinimized)
 		if (theApp.m_bAppExiting == false)
 		{
 			g_HotKeys.RegisterAll();
+			if (theApp.m_pMainFrame != NULL)
+			{
+				theApp.m_pMainFrame->UpdateVisibleCtrlNumHotKeys(0);
+			}
 		}
 
 		m_lstHeader.HidePopup(true);
@@ -875,6 +904,10 @@ void CQPasteWnd::OnActivate(UINT nState, CWnd* pWndOther, BOOL bMinimized)
 
 			//Unregister the global hot keys for the last ten copies
 			g_HotKeys.UnregisterAll(false, true);
+			if (theApp.m_pMainFrame != NULL)
+			{
+				theApp.m_pMainFrame->UpdateVisibleCtrlNumHotKeys(1);
+			}
 		}
 	}
 }
@@ -934,6 +967,11 @@ BOOL CQPasteWnd::HideQPasteWindow(bool releaseFocus, BOOL clearSearchData)
 	else
 	{
 		ShowWindow(SW_HIDE);
+	}
+
+	if (theApp.m_pMainFrame != NULL)
+	{
+		theApp.m_pMainFrame->UpdateVisibleCtrlNumHotKeys();
 	}
 
 	if (clearSearchData == TRUE)
@@ -6536,6 +6574,11 @@ void CQPasteWnd::FillMainTable(CMainTable& table, CppSQLite3Query& q)
 
 void CQPasteWnd::OnDestroy()
 {
+	if (theApp.m_pMainFrame != NULL)
+	{
+		theApp.m_pMainFrame->UnregisterVisibleCtrlNumHotKeys();
+	}
+
 	CGetSetOptions::SetPastSearchXml(m_search.SavePastSearches());
 
 	CWndEx::OnDestroy();

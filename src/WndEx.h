@@ -38,7 +38,7 @@ public:
 public:
 	void InvalidateNc();
 	void SetCaptionOn(int nPos, bool bOnstartup, int captionSize, int captionFontSize);
-	void MinMaxWindow(long lOption = SWAP_MIN_MAX);
+	virtual void MinMaxWindow(long lOption = SWAP_MIN_MAX);
 	void GetWindowRectEx(LPRECT lpRect);
 	bool SetCaptionColorActive(BOOL bPersistant, BOOL ConnectedToClipboard);
 	void SetAutoMaxDelay(long lDelay)	{ m_lDelayMaxSeconds = lDelay; }

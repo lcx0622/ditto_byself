@@ -588,6 +588,10 @@ void CCP_MainApp::BeforeMainClose()
 	m_bAppRunning = false;
 	m_bAppExiting = true;
 	g_HotKeys.UnregisterAll();
+	if (m_pMainFrame != NULL)
+	{
+		m_pMainFrame->UnregisterVisibleCtrlNumHotKeys();
+	}
 	StopServerThread();
 	StopCopyThread();
 }

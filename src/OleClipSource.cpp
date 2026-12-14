@@ -20,6 +20,252 @@
 #include "Misc.h"
 #include <string>
 #include <vector>
+#include <set>
+
+namespace
+{
+	static int DragHexCharToInt(char c)
+	{
+		if (c >= '0' && c <= '9') return c - '0';
+		if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+		if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+		return -1;
+	}
+
+	static CString DragUrlDecodeUtf8(const CStringA& encoded)
+	{
+		CStringA decoded;
+		int len = encoded.GetLength();
+		for (int i = 0; i < len; i++)
+		{
+			if (encoded[i] == '%' && i + 2 < len)
+			{
+				int hi = DragHexCharToInt(encoded[i + 1]);
+				int lo = DragHexCharToInt(encoded[i + 2]);
+				if (hi >= 0 && lo >= 0)
+				{
+					decoded += (char)((hi << 4) | lo);
+					i += 2;
+					continue;
+				}
+			}
+			decoded += encoded[i];
+		}
+		return CTextConvert::Utf8ToUnicode(decoded);
+	}
+
+	static bool IsGenericDragImageDesc(const CString& s)
+	{
+		if (s.IsEmpty()) return true;
+		if (s.CompareNoCase(_T("CF_DIB")) == 0 ||
+			s.CompareNoCase(_T("PNG")) == 0 ||
+			s.CompareNoCase(_T("CF_BITMAP")) == 0 ||
+			s.CompareNoCase(_T("Device Independent Bitmap")) == 0 ||
+			s.CompareNoCase(_T("[Ditto Error] BAD DESCRIPTION")) == 0)
+		{
+			return true;
+		}
+		return false;
+	}
+
+	static CString SanitizeDragFileName(const CString& raw)
+	{
+		CString s = raw;
+		int nlPos = s.Find(_T('\n'));
+		if (nlPos >= 0) s = s.Left(nlPos);
+		int crPos = s.Find(_T('\r'));
+		if (crPos >= 0) s = s.Left(crPos);
+
+		s.Trim();
+		s.Trim(_T("\"'"));
+
+		// Handle Ditto's "Copied File - name.png - D:\...\name.png" description format
+		if (s.Left(14).CompareNoCase(_T("Copied File - ")) == 0)
+		{
+			s = s.Mid(14);
+			int dashPos = s.Find(_T(" - "));
+			if (dashPos > 0)
+			{
+				s = s.Left(dashPos);
+			}
+		}
+
+		int slashPos = s.ReverseFind(_T('\\'));
+		int fwdPos = s.ReverseFind(_T('/'));
+		int sepPos = (slashPos > fwdPos) ? slashPos : fwdPos;
+		if (sepPos >= 0)
+		{
+			s = s.Mid(sepPos + 1);
+		}
+
+		CString clean;
+		for (int i = 0; i < s.GetLength(); i++)
+		{
+			TCHAR ch = s[i];
+			if (ch < 32 || ch == _T('<') || ch == _T('>') || ch == _T(':') ||
+				ch == _T('"') || ch == _T('/') || ch == _T('\\') ||
+				ch == _T('|') || ch == _T('?') || ch == _T('*'))
+			{
+				continue;
+			}
+			clean += ch;
+		}
+
+		clean.Trim();
+		clean.TrimRight(_T('.'));
+		clean.Trim();
+
+		if (clean.IsEmpty() || clean == _T(".") || clean == _T("..") || IsGenericDragImageDesc(clean))
+		{
+			return _T("");
+		}
+
+		if (clean.GetLength() > 120)
+		{
+			int dotPos = clean.ReverseFind(_T('.'));
+			if (dotPos > 0 && clean.GetLength() - dotPos <= 10)
+			{
+				CString ext = clean.Mid(dotPos);
+				clean = clean.Left(120 - ext.GetLength()) + ext;
+			}
+			else
+			{
+				clean = clean.Left(120);
+			}
+		}
+
+		return clean;
+	}
+
+	static CString ExtractDragImageNameFromHtml(const CStringA& htmlA)
+	{
+		if (htmlA.IsEmpty()) return _T("");
+
+		CStringA lower = htmlA;
+		lower.MakeLower();
+
+		int imgPos = lower.Find("<img");
+		while (imgPos >= 0)
+		{
+			int tagEnd = lower.Find('>', imgPos);
+			if (tagEnd < 0) break;
+
+			int srcPos = lower.Find("src=", imgPos);
+			if (srcPos > imgPos && srcPos < tagEnd)
+			{
+				int valStart = srcPos + 4;
+				while (valStart < tagEnd && (htmlA[valStart] == ' ' || htmlA[valStart] == '\t'))
+				{
+					valStart++;
+				}
+
+				char quote = 0;
+				if (valStart < tagEnd && (htmlA[valStart] == '"' || htmlA[valStart] == '\''))
+				{
+					quote = htmlA[valStart];
+					valStart++;
+				}
+
+				int valEnd = valStart;
+				while (valEnd < tagEnd)
+				{
+					char c = htmlA[valEnd];
+					if (quote != 0)
+					{
+						if (c == quote) break;
+					}
+					else if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '>')
+					{
+						break;
+					}
+					valEnd++;
+				}
+
+				CStringA urlA = htmlA.Mid(valStart, valEnd - valStart);
+				CStringA urlLower = urlA;
+				urlLower.MakeLower();
+
+				if (!urlA.IsEmpty() && urlLower.Left(5) != "data:")
+				{
+					int qPos = urlA.Find('?');
+					if (qPos >= 0) urlA = urlA.Left(qPos);
+					int hPos = urlA.Find('#');
+					if (hPos >= 0) urlA = urlA.Left(hPos);
+
+					int s1 = urlA.ReverseFind('/');
+					int s2 = urlA.ReverseFind('\\');
+					int sep = (s1 > s2) ? s1 : s2;
+					CStringA baseA = (sep >= 0) ? urlA.Mid(sep + 1) : urlA;
+
+					CString clean = SanitizeDragFileName(DragUrlDecodeUtf8(baseA));
+					if (!clean.IsEmpty())
+					{
+						return clean;
+					}
+				}
+			}
+
+			imgPos = lower.Find("<img", tagEnd + 1);
+		}
+
+		return _T("");
+	}
+
+	static void SplitImageStemAndExt(const CString& cleanName, CString& outStem, CString& outExt)
+	{
+		outStem = cleanName;
+		outExt = _T(".png");
+
+		int dotPos = cleanName.ReverseFind(_T('.'));
+		if (dotPos > 0)
+		{
+			CString ext = cleanName.Mid(dotPos);
+			CString extLower = ext;
+			extLower.MakeLower();
+
+			// Extensions natively supported by ATL CImage::Save
+			if (extLower == _T(".png") || extLower == _T(".jpg") || extLower == _T(".jpeg") ||
+				extLower == _T(".bmp") || extLower == _T(".gif") || extLower == _T(".tif") || extLower == _T(".tiff"))
+			{
+				outStem = cleanName.Left(dotPos);
+				outExt = ext;
+			}
+			else if (extLower == _T(".webp") || extLower == _T(".ico") || extLower == _T(".svg") ||
+				extLower == _T(".avif") || extLower == _T(".heic"))
+			{
+				outStem = cleanName.Left(dotPos);
+				outExt = _T(".png");
+			}
+		}
+	}
+
+	static CString MakeUniqueDragPath(const CString& dir, const CString& stem, const CString& ext, std::set<CString>& usedLowerNames)
+	{
+		CString fileName = stem + ext;
+		CString key = fileName;
+		key.MakeLower();
+
+		if (usedLowerNames.find(key) == usedLowerNames.end())
+		{
+			usedLowerNames.insert(key);
+			return dir + fileName;
+		}
+
+		for (int suffix = 2; suffix < 10000; suffix++)
+		{
+			fileName.Format(_T("%s_%d%s"), (LPCTSTR)stem, suffix, (LPCTSTR)ext);
+			key = fileName;
+			key.MakeLower();
+			if (usedLowerNames.find(key) == usedLowerNames.end())
+			{
+				usedLowerNames.insert(key);
+				return dir + fileName;
+			}
+		}
+
+		return dir + stem + ext;
+	}
+}
 
 /*------------------------------------------------------------------*\
 COleClipSource
@@ -1458,20 +1704,72 @@ HGLOBAL COleClipSource::ConvertToFileDrop()
 		dragId = 1;
 	}
 
+	std::set<CString> usedLowerNames;
+
 	for (int i = 0; i < m_ClipIDs.GetCount(); i++)
 	{
 		CClip fileClip;
+		fileClip.LoadMainTable(m_ClipIDs[i]);
 		fileClip.LoadFormats(m_ClipIDs[i]);
+
+		// If this individual clip already has CF_HDROP, preserve existing files with their original names
+		CString fallbackDropFileName;
+		CClipFormat *hDropFormat = fileClip.m_Formats.FindFormat(CF_HDROP);
+		if (hDropFormat != NULL && hDropFormat->m_hgData != NULL)
+		{
+			HDROP drop = (HDROP)::GlobalLock(hDropFormat->m_hgData);
+			if (drop != NULL)
+			{
+				bool addedExistingDrop = false;
+				UINT nNumFiles = ::DragQueryFile(drop, 0xFFFFFFFF, NULL, 0);
+				TCHAR szFile[MAX_PATH] = { 0 };
+				for (UINT nFile = 0; nFile < nNumFiles; nFile++)
+				{
+					if (::DragQueryFile(drop, nFile, szFile, _countof(szFile)) > 0)
+					{
+						if (fallbackDropFileName.IsEmpty())
+						{
+							fallbackDropFileName = szFile;
+						}
+						if (::GetFileAttributes(szFile) != INVALID_FILE_ATTRIBUTES)
+						{
+							fileList.AddFile(szFile);
+							addedExistingDrop = true;
+						}
+					}
+				}
+				::GlobalUnlock(hDropFormat->m_hgData);
+				if (addedExistingDrop)
+				{
+					continue;
+				}
+			}
+		}
 
 		CClipFormat *unicodeText = fileClip.m_Formats.FindFormat(CF_UNICODETEXT);
 		if (unicodeText)
 		{
+			// If the text is a single existing local file path, pass that original file directly
+			CString textPath(unicodeText->GetAsCString().GetString());
+			textPath.Trim();
+			textPath.Trim(_T("\""));
+			if (!textPath.IsEmpty() && textPath.GetLength() < MAX_PATH &&
+				textPath.Find(_T('\n')) < 0 && textPath.Find(_T('\r')) < 0)
+			{
+				DWORD attr = ::GetFileAttributes(textPath);
+				if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0)
+				{
+					fileList.AddFile(textPath);
+					continue;
+				}
+			}
+
 			CString name = _T("text");
 			CString file;
 			if (customDragName != _T(""))
 			{
 				name = customDragName;
-				file.Format(_T("%s%s.txt"), path, name);
+				file = MakeUniqueDragPath(path, name, _T(".txt"), usedLowerNames);
 			}
 			else
 			{
@@ -1491,7 +1789,7 @@ HGLOBAL COleClipSource::ConvertToFileDrop()
 			if (customDragName != _T(""))
 			{
 				name = customDragName;
-				file.Format(_T("%s%s.txt"), path, name);
+				file = MakeUniqueDragPath(path, name, _T(".txt"), usedLowerNames);
 			}
 			else
 			{
@@ -1508,21 +1806,60 @@ HGLOBAL COleClipSource::ConvertToFileDrop()
 		if (bitmap != NULL ||
 			png != NULL)
 		{
-			CString name = _T("image");
 			CString file;
+			CString stem;
+			CString ext = _T(".png");
+
 			if (customDragName != _T(""))
 			{
-				name = customDragName;
-				file.Format(_T("%s%s.png"), path, name);
+				stem = SanitizeDragFileName(customDragName);
+				if (stem.IsEmpty()) stem = _T("image");
+				SplitImageStemAndExt(stem, stem, ext);
+				file = MakeUniqueDragPath(path, stem, ext, usedLowerNames);
 			}
 			else
 			{
-				file.Format(_T("%s%s_%d.png"), path, name, dragId++);
+				CString candidateName;
+				if (!fallbackDropFileName.IsEmpty())
+				{
+					candidateName = SanitizeDragFileName(fallbackDropFileName);
+				}
+				if (candidateName.IsEmpty())
+				{
+					candidateName = SanitizeDragFileName(fileClip.m_Desc);
+				}
+				if (candidateName.IsEmpty())
+				{
+					CClipFormat *html = fileClip.m_Formats.FindFormat(theApp.m_HTML_Format);
+					if (html != NULL && html->m_hgData != NULL)
+					{
+						candidateName = ExtractDragImageNameFromHtml(CStringA(html->GetAsCStringA().GetString()));
+					}
+				}
+
+				if (!candidateName.IsEmpty())
+				{
+					SplitImageStemAndExt(candidateName, stem, ext);
+					file = MakeUniqueDragPath(path, stem, ext, usedLowerNames);
+				}
+				else
+				{
+					file.Format(_T("%simage_%d.png"), path, dragId++);
+				}
 			}
 
 			if (fileClip.WriteImageToFile(file))
 			{
 				fileList.AddFile(file);
+			}
+			else if (!stem.IsEmpty())
+			{
+				CString fallbackFile;
+				fallbackFile.Format(_T("%s%s_%d.png"), path, stem, dragId++);
+				if (fileClip.WriteImageToFile(fallbackFile))
+				{
+					fileList.AddFile(fallbackFile);
+				}
 			}
 		}
 	}

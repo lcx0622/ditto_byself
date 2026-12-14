@@ -83,3 +83,6 @@ Debug/portable
 /FocusHighlight/Debug
 /FocusHighlight/Release
 /x64
+Ditto-*.zip
+DittoPortable_*.zip
+DittoSetup_*.exe

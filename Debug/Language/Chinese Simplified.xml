@@ -303,6 +303,7 @@
 		<Item English_Text = "Draw RTF Text in List (for RTF types) (Could Increase Memory Usage an Display Speed)" ID = "2023">在列表中绘制 RTF 文本（可能增加内存占用并影响显示速度）</Item>
 		<Item English_Text = "Find As You Type" ID = "2036">输入时查找</Item>
 		<Item English_Text = "Focus search box when opened" ID = "2176">唤醒窗口时自动聚焦搜索框</Item>
+		<Item English_Text = "Global Ctrl+1~0 paste when window is visible" ID = "2177">窗口显示时全局启用 Ctrl+1~0 快捷粘贴</Item>
 		<Item English_Text = "Ensure Entire Window is Visible" ID = "2037">确保整个窗口可见</Item>
 		<Item English_Text = "Show Clips That are in Groups in Main List" ID = "2038">在主列表中显示分组内的剪贴项</Item>
 		<Item English_Text = "Prompt when deleting clips" ID = "2039">删除剪贴项时提示确认</Item>

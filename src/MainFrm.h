@@ -25,6 +25,8 @@
 #define DELAYED_SHOW_DITTO_TIMER		16
 #define SET_WINDOWS_THEME_TIMER			17
 #define CLOSE_NO_DB_WINDOW_TIMER        18
+#define VISIBLE_CTRL_NUM_HOTKEY_BASE    0xB100
+#define VISIBLE_CTRL_NUMPAD_HOTKEY_BASE 0xB110
 
 class CMainFrame: public CFrameWnd
 {
@@ -81,7 +83,13 @@ public:
 
     void DoDittoCopyBufferPaste(int nCopyBuffer);
     void DoFirstTenPositionsPaste(int nPos);
+    void DoVisibleWindowPositionPaste(int nPos);
+    void UpdateVisibleCtrlNumHotKeys(int activeStateOverride = -1);
+    void UnregisterVisibleCtrlNumHotKeys();
 	void PasteOrShowGroup(int dbId, BOOL updateClipTime, BOOL activeTarget, BOOL sendPaste, bool pastedFromGroup);
+
+	bool m_bVisibleCtrlNumRegistered[10];
+	bool m_bVisibleCtrlNumpadRegistered[10];
 
 	void StartKeyModifierTimer();
 

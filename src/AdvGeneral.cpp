@@ -164,6 +164,7 @@ END_MESSAGE_MAP()
 #define SETTING_USE_MODERN_SCROLLBAR 110
 #define SETTING_ENFORCE_CLIPBOARD_IGNORE_FORMATS 111
 #define SETTING_FOCUS_SEARCH_ON_SHOW 112
+#define SETTING_GLOBAL_CTRL_NUM_WHEN_VISIBLE 113
 
 BOOL CAdvGeneral::OnInitDialog()
 {
@@ -250,6 +251,7 @@ BOOL CAdvGeneral::OnInitDialog()
 	pGroupTest->AddSubItem(new CMFCPropertyGridProperty(_T("First ten hot keys font size"), (long)CGetSetOptions::GetFirstTenHotKeysFontSize(), _T(""), SETTING_FIRST_TEN_HOTKEYS_FONT_SIZE));
 
 	AddTrueFalse(pGroupTest, _T("Focus search box when opened"), CGetSetOptions::GetFocusSearchOnShow(), SETTING_FOCUS_SEARCH_ON_SHOW);
+	AddTrueFalse(pGroupTest, _T("Global Ctrl+1..0 paste when Ditto window is visible"), CGetSetOptions::GetGlobalCtrlNumWhenVisible(), SETTING_GLOBAL_CTRL_NUM_WHEN_VISIBLE);
 
 	AddTrueFalse(pGroupTest, _T("Hide Ditto on hot key if Ditto is visible"), CGetSetOptions::GetHideDittoOnHotKeyIfAlreadyShown(), SETTING_HIDE_ON_HOTKEY_IF_VISIBLE);
 
@@ -561,6 +563,13 @@ void CAdvGeneral::OnBnClickedOk()
 				{
 					BOOL val = wcscmp(pNewValue->bstrVal, L"True") == 0;
 					CGetSetOptions::SetFocusSearchOnShow(val);
+				}
+				break;
+			case SETTING_GLOBAL_CTRL_NUM_WHEN_VISIBLE:
+				if (wcscmp(pNewValue->bstrVal, pOrigValue->bstrVal) != 0)
+				{
+					BOOL val = wcscmp(pNewValue->bstrVal, L"True") == 0;
+					CGetSetOptions::SetGlobalCtrlNumWhenVisible(val);
 				}
 				break;
 			case SETTING_ENSURE_WINDOW_IS_VISIBLE:

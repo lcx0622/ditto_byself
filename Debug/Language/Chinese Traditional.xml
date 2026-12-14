@@ -293,6 +293,7 @@
 		<Item English_Text = "Draw RTF Text in List (for RTF types) (Could Increase Memory Usage an Display Speed)" ID = "2023">在清單上描繪 RTF 文字 (RTF 類型) (可以增加記憶體使用量及顯示速度)</Item>
 		<Item English_Text = "Find As You Type" ID = "2036">依據你的輸入來尋找</Item>
 		<Item English_Text = "Focus search box when opened" ID = "2176">喚醒視窗時自動聚焦搜尋框</Item>
+		<Item English_Text = "Global Ctrl+1~0 paste when window is visible" ID = "2177">視窗顯示時全域啟用 Ctrl+1~0 快捷貼上</Item>
 		<Item English_Text = "Ensure Entire Window is Visible" ID = "2037">確認可看見整個視窗</Item>
 		<Item English_Text = "Show Clips That are in Groups in Main List" ID = "2038">顯示主要清單上同一群組的剪貼</Item>
 		<Item English_Text = "Font" ID = "1040">字型</Item>

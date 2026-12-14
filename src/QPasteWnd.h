@@ -185,6 +185,8 @@ public:
     BOOL HideQPasteWindow(bool releaseFocus, BOOL clearSearchData = -1);
     BOOL ShowQPasteWindow(BOOL bFillList = TRUE);
     void FocusDefaultControl();
+    virtual void MinMaxWindow(long lOption = SWAP_MIN_MAX);
+    int GetClipIdAtIndex(int item);
     void MoveControls();
 
     void DeleteSelectedRows();
